@@ -124,6 +124,16 @@ async def _register_websocket_handlers(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, cmd)
 
 
+def _file_hash(path) -> str:
+    """Short content hash of a file, for cache-busting its URL (blocking I/O)."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return "0"
+
+
 async def _register_frontend(hass: HomeAssistant) -> None:
     """Serve the bundled card JS and register it as a Lovelace resource.
 
@@ -142,6 +152,11 @@ async def _register_frontend(hass: HomeAssistant) -> None:
         StaticPathConfig(url_base, str(www_dir), cache_headers=False)
     ])
 
-    card_url = f"{url_base}/recipe-manager-card.js"
+    # Version the URL with a hash of the card file. The file is served from the
+    # same path every release without cache headers, so browsers and the
+    # Companion app could otherwise keep running an old card after an update.
+    card_file = www_dir / "recipe-manager-card.js"
+    card_hash = await hass.async_add_executor_job(_file_hash, card_file)
+    card_url = f"{url_base}/recipe-manager-card.js?v={card_hash}"
     add_extra_js_url(hass, card_url)
     _LOGGER.debug("Registered frontend resource: %s", card_url)
